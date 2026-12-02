@@ -103,7 +103,7 @@ function ProductDetailContent({
 
   const related = initialRelated;
   const [mainIndex, setMainIndex] = useState(0);
-  const [selectedSize, setSelectedSize] = useState<string | null>(null);
+  const [selectedSize, setSelectedSize] = useState<string | null>(() => product?.sizes.find(s => s.toUpperCase() === searchParams.get("size")?.toUpperCase()) ?? null);
   const [selectedColor, setSelectedColor] = useState<string>("");
   const [qty, setQty] = useState(1);
   const [descOpen, setDescOpen] = useState(false);
@@ -184,20 +184,6 @@ function ProductDetailContent({
     }
     window.history.replaceState({}, "", url.toString());
   }, [activeCode, product]);
-
-  // When the color changes (or on first mount), pick the first size that
-  // actually has stock *for that color*. Falls back to any size if none are
-  // stocked (the buy button stays disabled in that case).
-  useEffect(() => {
-    if (!product) return;
-    const stockFor = (s: string) =>
-      product.stockForSize(s, selectedColor || undefined);
-    const first =
-      product.sizes.find((s) => stockFor(s) > 0) ??
-      product.sizes[0] ??
-      null;
-    setSelectedSize(first);
-  }, [product, selectedColor]);
 
   const maxQty = useMemo(() => {
     if (!product) return 0;
@@ -336,7 +322,7 @@ function ProductDetailContent({
 
         <div data-detail-layout className="grid gap-10 lg:grid-cols-2 lg:gap-12">
           <div data-motion-enter>
-            <div data-main-photo className="relative aspect-square overflow-hidden rounded-xl border border-border bg-muted">
+            <div data-main-photo className="relative aspect-[3/4] overflow-hidden rounded-xl border border-border bg-muted">
               <AnimatePresence initial={false} mode="sync">
                 {mainSrc ? (
                   <motion.div
@@ -352,7 +338,7 @@ function ProductDetailContent({
                       loader={imageKitLoaderFor(mainSrc)}
                       alt={product.name}
                       fill
-                      className="object-cover object-top"
+                      className="object-contain object-center"
                       sizes="(max-width: 1024px) 100vw, 50vw"
                       priority={mainIndex === 0}
 
@@ -371,6 +357,7 @@ function ProductDetailContent({
                   </motion.div>
                 )}
               </AnimatePresence>
+              {mainSrc && <a href={mainSrc} target="_blank" rel="noreferrer" className="absolute bottom-2 right-2 rounded bg-background px-3 py-2 text-sm">Open original photo</a>}
             </div>
             {displayImages.length > 1 ? (
               <div data-thumbnails className="mt-3 flex gap-2 overflow-x-auto pb-1">
@@ -395,7 +382,7 @@ function ProductDetailContent({
                       width={64}
                       height={64}
                       compact
-                      className="h-full w-full object-cover object-top"
+                      className="h-full w-full object-contain object-center"
                     />
                   </button>
                 ))}
@@ -647,6 +634,11 @@ function ProductDetailContent({
               </div>
             </div>
 
+            <p aria-live="polite" className="text-sm font-medium">
+              {selectedSize && maxQty === 0
+                ? `${selectedSize} is sold out${selectedColor ? " in " + selectedColor : ""}. Choose another size.`
+                : [selectedColor, selectedSize || (product.sizes.length ? "Choose a size" : "")].filter(Boolean).join(" / ")}
+            </p>
             <div data-motion-enter className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
               <Button
                 type="button"
@@ -735,5 +727,5 @@ function ProductDetailContent({
 }
 
 export function ProductDetailsClient(props: ProductDetailsClientProps) {
-  return <ProductDetailContent {...props} />;
+  return <ProductDetailContent key={props.productId} {...props} />;
 }

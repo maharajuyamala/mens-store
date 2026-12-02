@@ -284,6 +284,7 @@ export default function AddProductPage() {
       !selectedAudience ? { target: "ap-department", message: "Choose a department." } :
       !itemSelection ? { target: "ap-item", message: "Choose an item type." } :
       hasDupes ? { target: "ap-inventory", message: "Give each color a unique name." } :
+      usableDrafts.length !== colorDrafts.length ? { target: "ap-inventory", message: "Finish or remove each incomplete color before publishing." } :
       usableDrafts.length === 0 ? { target: "ap-inventory", message: "Add a photo and stock for at least one size of the same color." } :
       null;
 

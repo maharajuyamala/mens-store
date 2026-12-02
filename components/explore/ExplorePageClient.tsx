@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Filter, ListFilter, Search, Sparkles } from "lucide-react";
 import { Reveal } from "@/components/motion/Reveal";
 import styles from "./MobileProduct.module.css";
+import type { PurchaseOption } from "@/lib/explore/purchase-options";
 import { ExploreProductCard } from "@/components/explore/ExploreProductCard";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -448,25 +449,18 @@ function ExploreCatalog({
   const setCartOpen = useCartDrawerStore((s) => s.setOpen);
 
   const onQuickAdd = useCallback(
-    (p: ExploreProduct) => {
-      if (p.stockStatus === "out_of_stock") {
-        toast.error("Out of stock", { description: p.name });
-        return;
+    (p: ExploreProduct, option: PurchaseOption) => {
+      const { size, color } = option;
+      const line = useCartStore.getState().items.find(item =>
+        item.productId === p.doc_id && item.size === size && item.color === color);
+      if ((line?.quantity ?? 0) >= Math.min(option.stock, 10)) {
+        toast.error("Maximum available quantity already in your bag");
+        return false;
       }
-      // Prefer a size that actually has units available.
-      const sizeKeys = Object.keys(p.sizesStock);
-      const inStockSize =
-        sizeKeys.find((s) => (p.sizesStock[s] ?? 0) > 0) ?? null;
-      const size = inStockSize ?? (p.sizes.length > 0 ? p.sizes[0]! : "");
-      if (sizeKeys.length > 0 && !inStockSize) {
-        toast.error("Out of stock", { description: p.name });
-        return;
-      }
-      const color = p.colors.length > 0 ? p.colors[0]! : "";
       addItem({
         productId: p.doc_id,
         name: p.name,
-        image: p.image,
+        image: option.image,
         price: p.price,
         size,
         color,
@@ -477,6 +471,7 @@ function ExploreCatalog({
         duration: 1000,
       });
       setCartOpen(true);
+      return true;
     },
     [addItem, setCartOpen]
   );
@@ -720,6 +715,7 @@ function ExploreCatalog({
                     className={styles.card}
                     product={p}
                     onQuickAdd={onQuickAdd}
+                    sizes={filterInput.sizes} colors={filterInput.colors}
                     imagePriority={i < 6}
                   />
                 </Reveal>

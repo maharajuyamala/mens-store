@@ -403,7 +403,10 @@ function VariantDraftCard({
             disabled={disabled}
           />
           <span className="text-sm font-semibold text-muted-foreground">
-            Color {index}
+            {draft.label.trim() || `Color ${index}`} · {[
+              !draft.images.length && "missing photo",
+              !Object.values(draft.sizes).some(q => Number(q) > 0) && "missing stock",
+            ].filter(Boolean).join(", ") || "ready"}
           </span>
         </div>
         {canRemove && (
@@ -498,7 +501,7 @@ function VariantDraftCard({
               Tap to add photos for this color
             </p>
             <p className="text-[10px] text-muted-foreground">
-              First photo = cover for this color
+              Use a 3:4 portrait with the whole garment visible. The first photo is the cover.
             </p>
           </button>
         ) : (

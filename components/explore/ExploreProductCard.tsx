@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProductImage, ProductImagePlaceholder } from "@/components/ProductImage";
 import { imageKitLoaderFor } from "@/lib/uploads/imagekit-loader";
 import Link from "next/link";
@@ -11,9 +11,13 @@ import { cn, inr } from "@/lib/utils";
 import { useWishlistStore } from "@/store/wishlistStore";
 
 
+import { purchaseOptions, type PurchaseOption } from "@/lib/explore/purchase-options";
+
 type Props = {
   product: ExploreProduct;
-  onQuickAdd?: (product: ExploreProduct) => void;
+  onQuickAdd?: (product: ExploreProduct, option: PurchaseOption) => boolean;
+  sizes?: string[];
+  colors?: string[];
   imagePriority?: boolean;
   className?: string;
 };
@@ -21,6 +25,7 @@ type Props = {
 export function ExploreProductCard({
   product,
   onQuickAdd,
+  sizes = [], colors = [],
   imagePriority = false,
   className,
 }: Props) {
@@ -80,18 +85,16 @@ export function ExploreProductCard({
     if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
   }, []);
 
-  const onQuick = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!onQuickAdd) return;
-      onQuickAdd(product);
-      setAddedFlash(true);
-      if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
-      flashTimeoutRef.current = setTimeout(() => setAddedFlash(false), 1400);
-    },
-    [onQuickAdd, product]
-  );
+  const [picking, setPicking] = useState(false);
+  const options = onQuickAdd ? purchaseOptions(product, sizes, colors) : [];
+  const label = (o: PurchaseOption) => [o.color, o.size].filter(Boolean).join(" / ");
+  function choose(option: PurchaseOption) {
+    if (!onQuickAdd?.(product, option)) return;
+    setPicking(false);
+    setAddedFlash(true);
+    if (flashTimeoutRef.current) clearTimeout(flashTimeoutRef.current);
+    flashTimeoutRef.current = setTimeout(() => setAddedFlash(false), 1400);
+  }
 
   const onTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -114,7 +117,7 @@ export function ExploreProductCard({
     product.compareAtPrice > product.price;
   const isOut = product.stockStatus === "out_of_stock";
 
-  const href = `/product-details?id=${product.doc_id}`;
+  const href = `/product-details?id=${encodeURIComponent(product.doc_id)}${sizes.length === 1 ? "&size=" + encodeURIComponent(sizes[0]) : ""}`;
 
   return (
     <article
@@ -174,7 +177,7 @@ export function ExploreProductCard({
                     }
                     fill
                     className={cn(
-                      "object-cover object-top"
+                      "object-contain object-center"
                     )}
                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                     priority={imagePriority && i === 0}
@@ -342,9 +345,9 @@ export function ExploreProductCard({
         <div data-quick-add className="pointer-events-auto absolute inset-x-0 bottom-0 z-[20] translate-y-full p-2 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover/card:translate-y-0">
           <button
             type="button"
-            onClick={onQuick}
+            onClick={() => options.length === 1 ? choose(options[0]) : setPicking(!picking)}
             data-motion-tap
-            disabled={isOut}
+            disabled={!options.length}
             className={cn(
               "flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold shadow-lg transition-all active:scale-[0.98] sm:gap-2 sm:py-2.5 sm:text-sm",
               addedFlash
@@ -355,8 +358,15 @@ export function ExploreProductCard({
             )}
           >
             <ShoppingBag data-motion-confirm={addedFlash} className="size-3.5 shrink-0 opacity-95 sm:size-4" />
-            {addedFlash ? "Added ✓" : isOut ? "Unavailable" : "Quick add"}
+            {addedFlash ? "Added ✓" : !options.length ? "Unavailable" : options.length === 1 ? ["Add", label(options[0])].filter(Boolean).join(" · ") : picking ? "Close picker" : "Choose size"}
           </button>
+          {picking && options.length > 1 && (
+            <fieldset className="relative z-30 mt-2 grid gap-1 bg-background p-1">
+              <legend className="sr-only">Choose color and size</legend>
+              {options.map(o => <button type="button" key={JSON.stringify([o.color, o.size])}
+                className="min-h-11 rounded border px-2 text-sm" onClick={() => choose(o)}>{label(o)}</button>)}
+            </fieldset>
+          )}
         </div>
       )}
     </article>

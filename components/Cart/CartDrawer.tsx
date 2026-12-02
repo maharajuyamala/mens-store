@@ -1,5 +1,7 @@
 "use client";
 
+import { FREE_SHIPPING_THRESHOLD_INR } from "@/lib/checkout/constants";
+import { useAuth } from "@/hooks/useAuth";
 import Image from "next/image";
 import Link from "next/link";
 import { Minus, Plus, ShoppingBag, Trash2 } from "lucide-react";
@@ -20,6 +22,7 @@ const inr = new Intl.NumberFormat("en-IN", {
 });
 
 export function CartDrawer() {
+  const { user, loading } = useAuth();
   const open = useCartDrawerStore((s) => s.open);
   const onOpenChange = useCartDrawerStore((s) => s.setOpen);
   const items = useCartStore((s) => s.items);
@@ -152,7 +155,7 @@ export function CartDrawer() {
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Taxes and Shipping calculated at checkout
+                  {subtotal < FREE_SHIPPING_THRESHOLD_INR ? `Add ${inr.format(FREE_SHIPPING_THRESHOLD_INR - subtotal)} for free shipping.` : "Your subtotal qualifies for free shipping."} Based on subtotal after discounts.
                 </p>
               </div>
               <Button
@@ -161,7 +164,7 @@ export function CartDrawer() {
                 size="lg"
               >
                 <Link href="/checkout" onClick={() => onOpenChange(false)}>
-                  Proceed to checkout
+                  {loading ? "Checkout" : !user ? "Sign in to checkout" : !user.emailVerified ? "Verify email to checkout" : "Proceed to checkout"}
                 </Link>
               </Button>
             </div>

@@ -94,7 +94,7 @@
   .detail nav { margin-bottom: .875rem; }
   .detail [data-detail-layout] { gap: 1.25rem; grid-template-columns: minmax(0, 1fr); }
   .detail [data-detail-layout] > * { min-width: 0; }
-  .detail [data-main-photo] { aspect-ratio: 4 / 5; max-height: 70vh; }
+  .detail [data-main-photo] { aspect-ratio: 3 / 4; }
   .detail [data-thumbnails] { padding: 3px; gap: .45rem; }
   .detail [data-thumbnails] button { width: 48px; height: 60px; border-radius: 2px; }
   .detail [data-thumbnails] button[aria-pressed="true"] { border-color: var(--ring); box-shadow: none; }
