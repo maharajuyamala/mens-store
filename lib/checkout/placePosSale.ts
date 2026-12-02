@@ -33,6 +33,8 @@ export function buildPosAddress(input: {
 }
 
 export type PlacePosSaleInput = {
+  billId: string;
+  paymentMethod: "cash" | "upi" | "card";
   userId: string;
   /** One or many cart items — the whole "bucket" the cashier rang up. */
   items: CartItem[];
@@ -56,7 +58,8 @@ export async function placePosSale(
     shippingAddress: address,
     pricing: computePricing(items, 0, 0),
     couponCode: null,
-    paymentMethod: "cod",
+    paymentMethod: input.paymentMethod,
+    billId: input.billId,
     userId,
     saleChannel: "pos",
   });

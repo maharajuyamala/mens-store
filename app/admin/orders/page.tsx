@@ -62,6 +62,7 @@ const FILTERS: { key: "all" | OrderStatus; label: string }[] = [
   { key: "cancelled", label: "Cancelled" },
 ];
 
+const storeDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" });
 const inr = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",
@@ -280,6 +281,19 @@ export default function AdminOrdersPage() {
     });
   }, [orders]);
 
+  const [businessDate, setBusinessDate] = useState(() => storeDate.format(new Date()));
+  const till = useMemo(() => {
+    const sums = { cash: 0, upi: 0, card: 0, unspecified: 0 };
+    for (const order of orders) {
+      if (order.saleChannel !== "pos" || order.status === "cancelled" ||
+          !order.createdAt || storeDate.format(order.createdAt) !== businessDate) continue;
+      const method = order.paymentMethod;
+      const key = method === "cash" || method === "upi" || method === "card" ? method : "unspecified";
+      sums[key] += order.pricing.total ?? 0;
+    }
+    return sums;
+  }, [orders, businessDate]);
+
   const filtered = useMemo(() => {
     if (filter === "all") return orders;
     return orders.filter((o) => o.status === filter);
@@ -413,6 +427,19 @@ export default function AdminOrdersPage() {
           Export CSV
         </Button>
       </div>
+
+      <section className="space-y-3 rounded-lg border p-4">
+        <h2 className="font-semibold">Counter sales by payment method</h2>
+        <label className="flex items-center gap-2 text-sm">Store date (IST)
+          <input type="date" className="rounded border bg-background p-1" value={businessDate}
+            onChange={event => setBusinessDate(event.target.value)} />
+        </label>
+        {!loading && !listenError && <div className="flex flex-wrap gap-4 text-sm">
+          {Object.entries(till).map(([method, total]) => <span key={method}>
+            {method === "unspecified" ? "Method unrecorded" : method.toUpperCase()} · {inr.format(total)}
+          </span>)}
+        </div>}
+      </section>
 
       <div className="flex flex-wrap gap-2">
         {FILTERS.map((tab) => (

@@ -65,6 +65,7 @@ export type AdminOrder = {
   orderNumber: string;
   createdAt: Date | null;
   status: OrderStatus;
+  saleChannel?: string;
   paymentMethod: string;
   paymentStatus?: "paid" | "partial" | "due";
   userId: string;
@@ -200,6 +201,7 @@ export function docToAdminOrder(id: string, data: Record<string, unknown>): Admi
     orderNumber: typeof data.orderNumber === "string" ? data.orderNumber : id.slice(0, 8),
     createdAt: toDate(data.createdAt),
     status: parseStatus(data.status),
+    saleChannel: typeof data.saleChannel === "string" ? data.saleChannel : undefined,
     paymentMethod:
       typeof data.paymentMethod === "string" ? data.paymentMethod : "—",
     paymentStatus,
@@ -269,6 +271,7 @@ export function ordersToCsv(orders: AdminOrder[]): string {
     "Balance due",
     "Payment",
     "Payment status",
+    "Channel",
     "Status",
     "User id",
   ];
@@ -296,6 +299,7 @@ export function ordersToCsv(orders: AdminOrder[]): string {
         : "",
       o.paymentMethod,
       o.paymentStatus ?? "",
+      o.saleChannel ?? "",
       o.status,
       o.userId,
     ].map((c) => csvEscape(String(c)));

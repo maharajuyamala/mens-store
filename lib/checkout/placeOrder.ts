@@ -34,7 +34,8 @@ export type PlaceOrderInput = {
   shippingAddress: DeliveryFormValues;
   pricing: PricingBreakdown;
   couponCode: string | null;
-  paymentMethod: "cod" | "online";
+  paymentMethod: "cod" | "online" | "cash" | "upi" | "card";
+  billId?: string;
   userId: string;
   /** Optional tag for reporting (e.g. in-store POS). */
   saleChannel?: "web" | "pos";
@@ -70,7 +71,7 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrder> {
   }
 
   const db = getDb();
-  const orderRef = doc(collection(db, "orders"));
+  const orderRef = input.billId ? doc(db, "orders", input.billId) : doc(collection(db, "orders"));
   const orderNumber = input.orderNumber ?? generateOrderNumber();
 
   const pricingPayload = {
@@ -98,7 +99,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrder> {
     items: orderItemsPayload(items),
     shippingAddress: shippingPayload,
     pricing: pricingPayload,
-    status: "pending" as const,
+    status: input.saleChannel === "pos" ? "delivered" : "pending",
+    ...(input.saleChannel === "pos" ? { paymentStatus: "paid", handedOverAt: serverTimestamp() } : {}),
     paymentMethod: input.paymentMethod,
     createdAt: serverTimestamp(),
     orderNumber,
@@ -106,7 +108,17 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrder> {
     ...(input.shipping ? { shipping: input.shipping } : {}),
   };
 
-  await runTransaction(db, async (tx) => {
+  const recordedNumber = await runTransaction(db, async (tx) => {
+    if (input.billId) {
+      const existing = await tx.get(orderRef);
+      if (existing.exists()) {
+        const prior = existing.data();
+        if (prior.userId !== input.userId || prior.saleChannel !== "pos") {
+          throw new Error("Bill ID belongs to another sale.");
+        }
+        return String(prior.orderNumber);
+      }
+    }
     const byProduct = groupLinesByProductId(items);
     const snaps = new Map<string, DocumentSnapshot>();
 
@@ -153,7 +165,8 @@ export async function placeOrder(input: PlaceOrderInput): Promise<PlacedOrder> {
       );
       tx.set(userOrderRef, orderPayload);
     }
+    return orderNumber;
   });
 
-  return { orderId: orderRef.id, orderNumber };
+  return { orderId: orderRef.id, orderNumber: recordedNumber };
 }

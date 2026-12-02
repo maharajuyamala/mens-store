@@ -112,7 +112,7 @@ type PendingResolve = {
 type SaleSuccess = {
   orderId: string;
   orderNumber: string;
-  receipt: SignedReceipt;
+  receipt: SignedReceipt | null;
 };
 
 function genLineId(): string {
@@ -180,10 +180,11 @@ function productHasSizes(product: LoadedProduct): boolean {
   if (product.variants.length > 0) {
     return product.variants.some((v) => Object.keys(v.sizes ?? {}).length > 0);
   }
-  return Object.keys(getSizesMap(product.data)).length > 0;
+  return listSizeOptions(product, "").length > 0;
 }
 
 export default function AdminInventoryScanPage() {
+  const { user } = useAuth();
   return (
     <Suspense
       fallback={
@@ -192,7 +193,7 @@ export default function AdminInventoryScanPage() {
         </div>
       }
     >
-      <AdminInventoryScanPageInner />
+      <AdminInventoryScanPageInner key={user?.uid} />
     </Suspense>
   );
 }
@@ -218,6 +219,28 @@ function AdminInventoryScanPageInner() {
   const [customerName, setCustomerName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState<SaleSuccess | null>(null);
+  const [tender, setTender] = useState<"" | "cash" | "upi" | "card">("");
+  const [retryBill, setRetryBill] = useState(false);
+  const billId = useRef("");
+  const busy = useRef(false);
+  const storageKey = user ? `pos-current-bill:${user.uid}` : "";
+  useEffect(() => {
+    if (!storageKey) return;
+    const saved = sessionStorage.getItem(storageKey);
+    if (!saved) return;
+    const bill = JSON.parse(saved);
+    billId.current = bill.id;
+    if (bill.placed) {
+      setSuccess({ ...bill.placed, receipt: null });
+    } else {
+      setRetryBill(true);
+      setBucket(bill.bucket);
+      setCustomerPhone(bill.phone);
+      setCustomerName(bill.name);
+      setTender(bill.tender);
+      setPhoneOpen(true);
+    }
+  }, [storageKey]);
   const [copied, setCopied] = useState(false);
 
   const stopCamera = useCallback(async () => {
@@ -399,19 +422,9 @@ function AdminInventoryScanPageInner() {
       }
 
       // Otherwise ask the cashier to pick what's missing.
-      const initialColor =
-        parsed.color ??
-        (hasVariants
-          ? (product.variants.find((v) =>
-              Object.values(v.sizes).some((q) => Number(q) > 0)
-            )?.color ?? product.variants[0]?.color ?? "")
-          : "");
-      const initialSizes = listSizeOptions(product, initialColor);
-      const initialSize =
-        parsed.size ??
-        initialSizes.find((s) => pickStock(product, initialColor, s) > 0) ??
-        initialSizes[0] ??
-        "";
+      const initialColor = parsed.color ?? "";
+      const initialSize = parsed.size && listSizeOptions(product, initialColor).includes(parsed.size)
+        ? parsed.size : "";
 
       setPending({ product, color: initialColor, size: initialSize });
     },
@@ -421,7 +434,7 @@ function AdminInventoryScanPageInner() {
   // Opened from a printed QR deep link: `?product=…&color=…&size=…`
   const initialDeeplinkHandled = useRef(false);
   useEffect(() => {
-    if (initialDeeplinkHandled.current) return;
+    if (initialDeeplinkHandled.current || billId.current) return;
     const raw = searchParams.get("product")?.trim();
     if (!raw) return;
     initialDeeplinkHandled.current = true;
@@ -506,6 +519,7 @@ function AdminInventoryScanPageInner() {
       toast.error("Bucket is empty.");
       return;
     }
+    void stopCamera();
     setCustomerPhone("");
     setCustomerName("");
     setPhoneOpen(true);
@@ -537,26 +551,37 @@ function AdminInventoryScanPageInner() {
       quantity: l.qty,
     }));
 
+    if (busy.current || !tender) return;
+    busy.current = true;
     setSubmitting(true);
     try {
+      billId.current ||= crypto.randomUUID();
+      sessionStorage.setItem(storageKey, JSON.stringify({
+        id: billId.current, bucket, phone: cleanedPhone, name: customerName, tender,
+      }));
+      setRetryBill(true);
       const placed = await placePosSale({
         userId: user.uid,
+        paymentMethod: tender,
+        billId: billId.current,
         items,
         customerName: customerName.trim() || null,
         customerPhone: cleanedPhone,
       });
-      // Mint the 30-day receipt link on the server, then surface it.
-      const receipt = await fetchSignedReceipt(placed.orderId);
-      setSuccess({
-        orderId: placed.orderId,
-        orderNumber: placed.orderNumber,
-        receipt,
-      });
+      setSuccess({ ...placed, receipt: null });
+      try {
+        sessionStorage.setItem(storageKey, JSON.stringify({ id: billId.current, placed }));
+      } catch { /* The saved attempt can still recover this committed order. */ }
       setBucket([]);
       productCache.current.clear();
       setPhoneOpen(false);
-      toast.success(`Order ${placed.orderNumber} created.`);
+      void loadReceipt(placed.orderId);
     } catch (e) {
+      if (e instanceof CheckoutStockError || (e instanceof FirebaseError && e.code === "permission-denied")) {
+        setRetryBill(false);
+        sessionStorage.removeItem(storageKey);
+        productCache.current.clear();
+      }
       if (e instanceof CheckoutStockError) {
         toast.error(e.message);
       } else if (e instanceof FirebaseError && e.code === "permission-denied") {
@@ -566,12 +591,26 @@ function AdminInventoryScanPageInner() {
         toast.error(e instanceof Error ? e.message : "Could not create order.");
       }
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   };
 
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const loadReceipt = async (orderId: string) => {
+    setReceiptBusy(true);
+    try {
+      const receipt = await fetchSignedReceipt(orderId);
+      setSuccess(current => current?.orderId === orderId ? { ...current, receipt } : current);
+    } catch {
+      toast.error("Sale recorded. Retry the receipt when ready.");
+    } finally {
+      setReceiptBusy(false);
+    }
+  };
+
   const copyReceipt = async () => {
-    if (!success) return;
+    if (!success?.receipt) return;
     try {
       await navigator.clipboard.writeText(success.receipt.url);
       setCopied(true);
@@ -586,9 +625,15 @@ function AdminInventoryScanPageInner() {
     return (
       <SaleSuccessScreen
         success={success}
+        receiptBusy={receiptBusy}
+        onReceipt={() => void loadReceipt(success.orderId)}
         onCopy={copyReceipt}
         copied={copied}
         onNewSale={() => {
+          sessionStorage.removeItem(storageKey);
+          billId.current = "";
+          setRetryBill(false);
+          setTender("");
           setSuccess(null);
           setCustomerPhone("");
           setCustomerName("");
@@ -775,11 +820,12 @@ function AdminInventoryScanPageInner() {
       </section>
 
       {/* ── Phone capture sheet ─────────────────────────────────────────── */}
-      <Dialog open={phoneOpen} onOpenChange={(o) => !submitting && setPhoneOpen(o)}>
+      <Dialog open={phoneOpen} onOpenChange={(o) => !submitting && !retryBill && setPhoneOpen(o)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Customer details</DialogTitle>
+            <DialogTitle>{retryBill ? "Confirm recorded sale" : "Customer details"}</DialogTitle>
             <DialogDescription>
+              {retryBill && "Retry this bill to recover its order number without recording a second sale. "}
               Mobile number is required — it doubles as the customer ID on the
               receipt and the link we share for reprints.
             </DialogDescription>
@@ -787,8 +833,15 @@ function AdminInventoryScanPageInner() {
 
           <div className="space-y-4 py-2">
             <div className="space-y-2">
+              <Label htmlFor="pos-tender">Payment received by</Label>
+            <select disabled={submitting || retryBill} id="pos-tender" className="block w-full rounded border bg-background p-2"
+              value={tender} onChange={e => setTender(e.target.value as typeof tender)}>
+              <option value="">Select payment method</option><option value="cash">Cash</option>
+              <option value="upi">UPI</option><option value="card">Card</option>
+            </select>
               <Label htmlFor="cust-phone">Mobile number *</Label>
               <Input
+                disabled={submitting || retryBill}
                 id="cust-phone"
                 type="tel"
                 inputMode="numeric"
@@ -802,6 +855,7 @@ function AdminInventoryScanPageInner() {
             <div className="space-y-2">
               <Label htmlFor="cust-name">Customer name (optional)</Label>
               <Input
+                disabled={submitting || retryBill}
                 id="cust-name"
                 placeholder="Walk-in customer"
                 value={customerName}
@@ -826,19 +880,19 @@ function AdminInventoryScanPageInner() {
             <Button
               variant="outline"
               onClick={() => setPhoneOpen(false)}
-              disabled={submitting}
+              disabled={submitting || retryBill}
             >
               Cancel
             </Button>
             <Button
               className="bg-orange-600 text-white hover:bg-orange-500"
               onClick={() => void submitSale()}
-              disabled={submitting}
+              disabled={submitting || !tender}
             >
               {submitting ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : null}
-              Complete sale
+              {retryBill ? "Recover sale" : "Complete sale"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -953,20 +1007,6 @@ function PendingPicker({
   const hasSizes = productHasSizes(pending.product);
   const hasVariants = pending.product.variants.length > 0;
 
-  // When color changes, reset size to first available with stock.
-  useEffect(() => {
-    if (!hasSizes) return;
-    const opts = listSizeOptions(pending.product, pending.color);
-    if (opts.length === 0) return;
-    if (opts.includes(pending.size)) return;
-    const next =
-      opts.find((s) => pickStock(pending.product, pending.color, s) > 0) ??
-      opts[0] ??
-      "";
-    if (next !== pending.size) setPending({ ...pending, size: next });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending.color]);
-
   return (
     <section className="rounded-2xl border border-orange-500/40 bg-orange-500/5 p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
@@ -1003,7 +1043,7 @@ function PendingPicker({
                 <button
                   key={v.color}
                   type="button"
-                  onClick={() => setPending({ ...pending, color: v.color })}
+                  onClick={() => setPending({ ...pending, color: v.color, size: "" })}
                   className={cn(
                     "inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs",
                     selected
@@ -1057,6 +1097,7 @@ function PendingPicker({
         <Button
           type="button"
           className="bg-orange-600 text-white hover:bg-orange-500"
+          disabled={(hasVariants && !pending.color) || (hasSizes && !pending.size)}
           onClick={onConfirm}
         >
           Add to bucket
@@ -1068,16 +1109,19 @@ function PendingPicker({
 
 function SaleSuccessScreen({
   success,
+  onReceipt, receiptBusy,
   copied,
   onCopy,
   onNewSale,
 }: {
   success: SaleSuccess;
+  onReceipt: () => void;
+  receiptBusy: boolean;
   copied: boolean;
   onCopy: () => void;
   onNewSale: () => void;
 }) {
-  const expiresAt = new Date(success.receipt.expiresAt);
+  const receipt = success.receipt;
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center gap-6 py-10 text-center">
       <div className="rounded-full bg-emerald-500/10 p-4">
@@ -1094,11 +1138,12 @@ function SaleSuccessScreen({
         <p className="text-xs uppercase tracking-wide text-muted-foreground">
           Receipt link
         </p>
+        {receipt ? <>
         <p className="mt-2 break-all rounded-lg border border-border bg-muted/30 p-3 font-mono text-xs">
-          {success.receipt.url}
+          {receipt.url}
         </p>
         <p className="mt-2 text-xs text-muted-foreground">
-          Valid until {expiresAt.toLocaleString("en-IN")}. Every visit
+          Valid until {new Date(receipt.expiresAt).toLocaleString("en-IN")}. Every visit
           re-renders the receipt — nothing is stored.
         </p>
 
@@ -1112,7 +1157,7 @@ function SaleSuccessScreen({
             {copied ? "Copied" : "Copy link"}
           </Button>
           <Button asChild variant="outline">
-            <Link href={success.receipt.path} target="_blank">
+            <Link href={receipt.path} target="_blank">
               <ExternalLink className="mr-2 h-4 w-4" />
               Open receipt
             </Link>
@@ -1120,7 +1165,7 @@ function SaleSuccessScreen({
           <Button asChild variant="outline" className="col-span-2 sm:col-span-1">
             <a
               href={`https://wa.me/?text=${encodeURIComponent(
-                `Your SecondSkin receipt: ${success.receipt.url}`
+                `Your SecondSkin receipt: ${receipt.url}`
               )}`}
               target="_blank"
               rel="noopener noreferrer"
@@ -1129,6 +1174,7 @@ function SaleSuccessScreen({
             </a>
           </Button>
         </div>
+        </> : <Button disabled={receiptBusy} onClick={onReceipt}>{receiptBusy ? "Preparing receipt…" : "Get receipt"}</Button>}
       </div>
 
       <Button
