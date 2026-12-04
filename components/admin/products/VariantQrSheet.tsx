@@ -22,10 +22,10 @@ import QRCode from "qrcode";
 import { productScanStockUrl } from "@/lib/barcode/payload";
 import {
   parseColorVariants,
-  variantLabel,
   type ColorVariant,
 } from "@/lib/products/color-variants";
 import { inr } from "@/lib/utils";
+import { buildLabelCombos } from "@/lib/barcode/variant-labels";
 
 export type VariantQrSheetProps = {
   productId: string;
@@ -42,44 +42,6 @@ export type VariantQrSheetProps = {
    */
   variants?: ColorVariant[];
 };
-
-type Combo = {
-  key: string;
-  color: string;
-  colorLabel: string;
-  size: string;
-  qty: number;
-};
-
-function buildCombos(variants: ColorVariant[]): Combo[] {
-  const out: Combo[] = [];
-  for (const v of variants) {
-    const label = variantLabel(v);
-    const entries = Object.entries(v.sizes ?? {});
-    if (entries.length === 0) {
-      // No per-size stock yet — still render one QR per color so the cashier
-      // can label a hanging swatch.
-      out.push({
-        key: `${v.color}::__`,
-        color: v.color,
-        colorLabel: label,
-        size: "",
-        qty: 0,
-      });
-      continue;
-    }
-    for (const [size, qty] of entries) {
-      out.push({
-        key: `${v.color}::${size}`,
-        color: v.color,
-        colorLabel: label,
-        size,
-        qty: Number(qty) || 0,
-      });
-    }
-  }
-  return out;
-}
 
 function QrThumb({ url, size = 128 }: { url: string; size?: number }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -130,7 +92,7 @@ export function VariantQrSheet({
     return [];
   }, [explicitVariants, productData]);
 
-  const combos = useMemo(() => buildCombos(variants), [variants]);
+  const combos = useMemo(() => buildLabelCombos(variants), [variants]);
   const hasCombos = combos.length > 0;
 
   // Fallback: legacy product with no variants — one big QR for the product.

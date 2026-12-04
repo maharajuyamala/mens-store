@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Loader2,
   PlusCircle,
-  Printer,
 } from "lucide-react";
 import imageCompression from "browser-image-compression";
 import { getClientFirebase } from "@/app/firebase";
@@ -42,6 +41,7 @@ import {
 import type { ColorVariant } from "@/lib/products/color-variants";
 import { generateVariantCode } from "@/lib/products/variant-code";
 import { VariantQrSheet } from "@/components/admin/products/VariantQrSheet";
+import { RawBtPrintButton } from "@/components/admin/products/RawBtPrintButton";
 import {
   ColorVariantsEditor,
   canonicalVariantName,
@@ -118,16 +118,8 @@ function QrSuccessScreen({
         </p>
       </div>
 
-      <div className="flex w-full flex-col gap-3 sm:flex-row sm:justify-center print:hidden">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => window.print()}
-          className="gap-2"
-        >
-          <Printer className="h-4 w-4" />
-          Print labels
-        </Button>
+      <div className="flex w-full flex-col gap-3 print:hidden">
+        <RawBtPrintButton product={product} />
         <Button
           type="button"
           onClick={onDone}
